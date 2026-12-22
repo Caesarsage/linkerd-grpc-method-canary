@@ -1,0 +1,26 @@
+# The Gateway API plugin runs inside the Argo Rollouts controller and uses its
+# ServiceAccount. For one named GRPCRoute it only reads and updates that route,
+# so this is all it needs: no ClusterRole, no patch, no other route kinds.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-rollouts-grpcroutes
+  namespace: orders
+rules:
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["grpcroutes"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-rollouts-grpcroutes
+  namespace: orders
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-rollouts-grpcroutes
+subjects:
+  - kind: ServiceAccount
+    name: argo-rollouts
+    namespace: argo-rollouts

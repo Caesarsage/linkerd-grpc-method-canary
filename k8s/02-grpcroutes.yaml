@@ -1,0 +1,45 @@
+# The canaried method. Argo Rollouts changes the two weights on this route and
+# nothing else. Keeping it in its own GRPCRoute gives it its own route_name in
+# Linkerd's metrics, so the analysis can look at CreateOrder alone.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: orders-create-order
+  namespace: orders
+spec:
+  parentRefs:
+    - group: ""
+      kind: Service
+      name: orders
+      port: 50051
+  rules:
+    - matches:
+        - method:
+            service: orders.v1.OrderService
+            method: CreateOrder
+      backendRefs:
+        - name: orders-stable
+          port: 50051
+          weight: 100
+        - name: orders-canary
+          port: 50051
+          weight: 0
+---
+# Everything else stays on the stable version. This route is required: once a
+# Service has a GRPCRoute, Linkerd adds no default route, so calls that match
+# no rule would fail.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: orders-default
+  namespace: orders
+spec:
+  parentRefs:
+    - group: ""
+      kind: Service
+      name: orders
+      port: 50051
+  rules:
+    - backendRefs:
+        - name: orders-stable
+          port: 50051

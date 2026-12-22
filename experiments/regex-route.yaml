@@ -1,0 +1,21 @@
+# Check: Linkerd rejects a RegularExpression method match. kubectl apply should fail.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: test-regex
+  namespace: orders
+spec:
+  parentRefs:
+    - group: ""
+      kind: Service
+      name: orders
+      port: 50051
+  rules:
+    - matches:
+        - method:
+            type: RegularExpression
+            service: orders.v1.OrderService
+            method: "Create.*"
+      backendRefs:
+        - name: orders-stable
+          port: 50051

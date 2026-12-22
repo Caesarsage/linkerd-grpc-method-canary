@@ -1,0 +1,131 @@
+# Judges a canary on one GRPCRoute, using the metrics Linkerd's proxies record
+# on the calling side. Because the canaried method has its own GRPCRoute, these
+# numbers are for that method alone.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: grpc-route-canary
+  namespace: orders
+spec:
+  args:
+    - name: route-namespace
+    - name: route-name
+    - name: canary-service
+    - name: stable-service
+  metrics:
+    # Has the canary seen enough calls to judge it? If not, neither condition is
+    # true, the run is Inconclusive, and the rollout pauses for a person to decide.
+    - name: request-volume
+      initialDelay: 60s
+      interval: 20s
+      successCondition: result[0] >= 20
+      failureCondition: result[0] < 0
+      provider:
+        prometheus:
+          address: http://prometheus-server.monitoring.svc.cluster.local
+          query: |
+            sum(increase(outbound_grpc_route_backend_response_statuses_total{
+              route_namespace="{{args.route-namespace}}",
+              route_name="{{args.route-name}}",
+              backend_name="{{args.canary-service}}"
+            }[1m])) or on() vector(0)
+
+    # Share of calls that did not end in a server-side gRPC error. Client
+    # mistakes such as INVALID_ARGUMENT or NOT_FOUND do not count against the
+    # canary.
+    #
+    # This is a decision to make for your own service. Client-side errors on a
+    # canary can also mean its API no longer matches what clients send. To count
+    # every non-OK status as a failure, replace the grpc_status line in this
+    # query and in success-rate-vs-stable with: grpc_status="OK"
+    #
+    # The "or on() vector(0)" matters: when every canary call fails, no series
+    # matches the top half of the division, and without it the whole query
+    # returns nothing instead of 0. With it, the result is only empty when the
+    # canary has had no calls at all, which request-volume above handles.
+    - name: success-rate
+      initialDelay: 60s
+      interval: 20s
+      failureLimit: 1
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] >= 0.99
+      provider:
+        prometheus:
+          address: http://prometheus-server.monitoring.svc.cluster.local
+          query: |
+            (
+              sum(rate(outbound_grpc_route_backend_response_statuses_total{
+                route_namespace="{{args.route-namespace}}",
+                route_name="{{args.route-name}}",
+                backend_name="{{args.canary-service}}",
+                grpc_status!~"UNAVAILABLE|INTERNAL|UNKNOWN|DEADLINE_EXCEEDED|DATA_LOSS|UNIMPLEMENTED|RESOURCE_EXHAUSTED"
+              }[1m]))
+              or on() vector(0)
+            )
+            /
+            sum(rate(outbound_grpc_route_backend_response_statuses_total{
+              route_namespace="{{args.route-namespace}}",
+              route_name="{{args.route-name}}",
+              backend_name="{{args.canary-service}}"
+            }[1m]))
+
+    # Canary success rate minus stable success rate, on this route only. A
+    # result of -0.02 means the canary is two percentage points worse. This
+    # catches a canary that is worse than what it replaces, and does not blame
+    # the canary for a problem both versions share (a slow database, say).
+    # The fixed 99% floor above still applies.
+    - name: success-rate-vs-stable
+      initialDelay: 60s
+      interval: 20s
+      failureLimit: 1
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] >= -0.01
+      provider:
+        prometheus:
+          address: http://prometheus-server.monitoring.svc.cluster.local
+          query: |
+            (
+              sum(rate(outbound_grpc_route_backend_response_statuses_total{
+                route_namespace="{{args.route-namespace}}",
+                route_name="{{args.route-name}}",
+                backend_name="{{args.canary-service}}",
+                grpc_status!~"UNAVAILABLE|INTERNAL|UNKNOWN|DEADLINE_EXCEEDED|DATA_LOSS|UNIMPLEMENTED|RESOURCE_EXHAUSTED"
+              }[1m]))
+              or on() vector(0)
+            )
+            /
+            sum(rate(outbound_grpc_route_backend_response_statuses_total{
+              route_namespace="{{args.route-namespace}}",
+              route_name="{{args.route-name}}",
+              backend_name="{{args.canary-service}}"
+            }[1m]))
+            -
+            (
+              sum(rate(outbound_grpc_route_backend_response_statuses_total{
+                route_namespace="{{args.route-namespace}}",
+                route_name="{{args.route-name}}",
+                backend_name="{{args.stable-service}}",
+                grpc_status!~"UNAVAILABLE|INTERNAL|UNKNOWN|DEADLINE_EXCEEDED|DATA_LOSS|UNIMPLEMENTED|RESOURCE_EXHAUSTED"
+              }[1m]))
+              or on() vector(0)
+            )
+            /
+            sum(rate(outbound_grpc_route_backend_response_statuses_total{
+              route_namespace="{{args.route-namespace}}",
+              route_name="{{args.route-name}}",
+              backend_name="{{args.stable-service}}"
+            }[1m]))
+
+    # 99th percentile response time, in seconds.
+    - name: latency-p99
+      initialDelay: 60s
+      interval: 20s
+      failureLimit: 1
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] <= 0.5
+      provider:
+        prometheus:
+          address: http://prometheus-server.monitoring.svc.cluster.local
+          query: |
+            histogram_quantile(0.99, sum by (le) (rate(outbound_grpc_route_backend_response_duration_seconds_bucket{
+              route_namespace="{{args.route-namespace}}",
+              route_name="{{args.route-name}}",
+              backend_name="{{args.canary-service}}"
+            }[1m])))

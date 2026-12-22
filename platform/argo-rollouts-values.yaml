@@ -1,0 +1,29 @@
+# Helm values for the argo-rollouts chart (argo/argo-rollouts 2.44.0, app v1.11.0).
+# Loads the Gateway API traffic-router plugin from its container image instead of
+# downloading it from GitHub when the controller starts.
+controller:
+  initContainers:
+    - name: copy-gwapi-plugin
+      image: ghcr.io/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi:v0.18.0
+      command: ["/bin/sh", "-c"]
+      args:
+        - cp /bin/rollouts-plugin-trafficrouter-gatewayapi /plugins
+      volumeMounts:
+        - name: gwapi-plugin
+          mountPath: /plugins
+  trafficRouterPlugins:
+    - name: argoproj-labs/gatewayAPI
+      location: "file:///plugins/rollouts-plugin-trafficrouter-gatewayapi"
+  volumes:
+    - name: gwapi-plugin
+      emptyDir: {}
+  volumeMounts:
+    - name: gwapi-plugin
+      mountPath: /plugins
+
+# The chart's default ClusterRole lets the controller update every HTTPRoute,
+# GRPCRoute, TCPRoute, TLSRoute and UDPRoute in the cluster, plus Istio, SMI,
+# Ambassador, AWS and other provider resources. Turn that off; the only route
+# access is the namespaced Role in k8s/03-rbac.yaml.
+providerRBAC:
+  enabled: false

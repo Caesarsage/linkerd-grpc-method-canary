@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orders
+  annotations:
+    # Every pod in this namespace gets a Linkerd proxy.
+    linkerd.io/inject: enabled

@@ -1,0 +1,46 @@
+# The Service clients call. It is the parent of both GRPCRoutes, so it must
+# have a ClusterIP (Linkerd rejects a headless parent).
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+  namespace: orders
+spec:
+  selector:
+    app: orders
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+      appProtocol: kubernetes.io/h2c
+---
+# Argo Rollouts adds a pod-template-hash to this selector so it only matches
+# pods of the stable version.
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-stable
+  namespace: orders
+spec:
+  selector:
+    app: orders
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+      appProtocol: kubernetes.io/h2c
+---
+# Same, for pods of the canary version.
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-canary
+  namespace: orders
+spec:
+  selector:
+    app: orders
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+      appProtocol: kubernetes.io/h2c

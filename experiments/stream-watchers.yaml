@@ -1,0 +1,20 @@
+# Check: what an abort does to live streams. Eight clients that each hold one WatchOrders stream open.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: orders-watchers, namespace: orders}
+spec:
+  replicas: 8
+  selector: {matchLabels: {app: orders-watchers}}
+  template:
+    metadata: {labels: {app: orders-watchers}}
+    spec:
+      containers:
+        - name: client
+          image: orders:1.0.0
+          command: ["/client"]
+          env:
+            - {name: TARGET, value: "orders.orders.svc.cluster.local:50051"}
+            - {name: WATCH, value: "true"}
+            - {name: GET_RPS, value: "0"}
+            - {name: LIST_RPS, value: "0"}
+            - {name: CREATE_RPS, value: "0"}

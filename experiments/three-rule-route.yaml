@@ -1,0 +1,19 @@
+# Check: the plugin only changes rules listing both backends. Temporarily replaces orders-create-order
+# with three rules. Restore afterwards with: kubectl apply -f k8s/02-grpcroutes.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata: {name: orders-create-order, namespace: orders}
+spec:
+  parentRefs: [{group: "", kind: Service, name: orders, port: 50051}]
+  rules:
+    - matches: [{method: {service: orders.v1.OrderService, method: CreateOrder}}]
+      backendRefs:
+        - {name: orders-stable, port: 50051, weight: 100}
+        - {name: orders-canary, port: 50051, weight: 0}
+    - matches: [{method: {service: orders.v1.OrderService, method: WatchOrders}}]
+      backendRefs:
+        - {name: orders-stable, port: 50051, weight: 100}
+        - {name: orders-canary, port: 50051, weight: 0}
+    - matches: [{method: {service: orders.v1.OrderService, method: ListOrders}}]
+      backendRefs:
+        - {name: orders-stable, port: 50051, weight: 7}

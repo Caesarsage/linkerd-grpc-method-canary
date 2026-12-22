@@ -1,0 +1,46 @@
+# Steady traffic for the demo: 20 GetOrder, 5 ListOrders and 20 CreateOrder calls
+# a second over one long-lived connection. Linkerd's route metrics come from
+# this pod's proxy, because routing happens on the calling side.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-client
+  namespace: orders
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: orders-client
+  template:
+    metadata:
+      labels:
+        app: orders-client
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: client
+          image: orders:1.0.0
+          command: ["/client"]
+          env:
+            - name: TARGET
+              value: orders.orders.svc.cluster.local:50051
+            - name: GET_RPS
+              value: "20"
+            - name: LIST_RPS
+              value: "5"
+            - name: CREATE_RPS
+              value: "20"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

@@ -1,0 +1,77 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: orders
+  namespace: orders
+spec:
+  replicas: 3
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: orders
+  strategy:
+    canary:
+      stableService: orders-stable
+      canaryService: orders-canary
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            # Only the CreateOrder route is handed to the plugin.
+            grpcRoute: orders-create-order
+            namespace: orders
+      # Runs for the whole rollout, starting once the canary has traffic. A
+      # failed run aborts the rollout and the plugin sets the canary weight to 0.
+      analysis:
+        templates:
+          - templateName: grpc-route-canary
+        startingStep: 1
+        args:
+          - name: route-namespace
+            value: orders
+          - name: route-name
+            value: orders-create-order
+          - name: canary-service
+            value: orders-canary
+          - name: stable-service
+            value: orders-stable
+      steps:
+        - setWeight: 5
+        - pause: { duration: 2m }
+        - setWeight: 25
+        - pause: { duration: 1m }
+        - setWeight: 50
+        - pause: { duration: 1m }
+  template:
+    metadata:
+      labels:
+        app: orders
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: orders
+          image: orders:1.0.0
+          ports:
+            - name: grpc
+              containerPort: 50051
+          readinessProbe:
+            grpc:
+              port: 50051
+            periodSeconds: 5
+          livenessProbe:
+            grpc:
+              port: 50051
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

@@ -1,0 +1,108 @@
+# Check: does Linkerd's circuit breaker react to gRPC errors?
+# Three pods sit behind one Service. Two answer CreateOrder normally and one
+# fails every CreateOrder call with UNAVAILABLE (gRPC error on HTTP 200).
+# A client sends only CreateOrder, through a GRPCRoute.
+#
+# Run it first as it is (no circuit breaker), then add the annotation:
+#   kubectl annotate service cb-orders -n orders balancer.linkerd.io/failure-accrual=consecutive
+apiVersion: v1
+kind: Service
+metadata:
+  name: cb-orders
+  namespace: orders
+spec:
+  selector:
+    app: cb-orders
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+      appProtocol: kubernetes.io/h2c
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: cb-orders
+  namespace: orders
+spec:
+  parentRefs:
+    - group: ""
+      kind: Service
+      name: cb-orders
+      port: 50051
+  rules:
+    - backendRefs:
+        - name: cb-orders
+          port: 50051
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cb-orders-good
+  namespace: orders
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: cb-orders, variant: good}
+  template:
+    metadata:
+      labels: {app: cb-orders, variant: good}
+    spec:
+      containers:
+        - name: orders
+          image: orders:1.0.0
+          env:
+            - {name: APP_VERSION, value: "good"}
+          ports:
+            - {name: grpc, containerPort: 50051}
+          readinessProbe:
+            grpc: {port: 50051}
+            periodSeconds: 5
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cb-orders-bad
+  namespace: orders
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: cb-orders, variant: bad}
+  template:
+    metadata:
+      labels: {app: cb-orders, variant: bad}
+    spec:
+      containers:
+        - name: orders
+          image: orders:1.0.0
+          env:
+            - {name: APP_VERSION, value: "bad"}
+            - {name: FAIL_METHODS, value: "CreateOrder"}
+          ports:
+            - {name: grpc, containerPort: 50051}
+          readinessProbe:
+            grpc: {port: 50051}
+            periodSeconds: 5
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cb-client
+  namespace: orders
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: cb-client}
+  template:
+    metadata:
+      labels: {app: cb-client}
+    spec:
+      containers:
+        - name: client
+          image: orders:1.0.0
+          command: ["/client"]
+          env:
+            - {name: TARGET, value: "cb-orders.orders.svc.cluster.local:50051"}
+            - {name: GET_RPS, value: "0"}
+            - {name: LIST_RPS, value: "0"}
+            - {name: CREATE_RPS, value: "30"}

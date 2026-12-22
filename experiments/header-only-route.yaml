@@ -1,0 +1,32 @@
+# Check: a header-only GRPCRoute match. Adds a separate backend that answers as "header-test-backend".
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: orders-headertest, namespace: orders}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: orders-headertest}}
+  template:
+    metadata: {labels: {app: orders-headertest}}
+    spec:
+      containers:
+        - name: orders
+          image: orders:1.1.0
+          env: [{name: APP_VERSION, value: header-test-backend}]
+          ports: [{name: grpc, containerPort: 50051}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: orders-headertest, namespace: orders}
+spec:
+  selector: {app: orders-headertest}
+  ports: [{name: grpc, port: 50051, targetPort: grpc, appProtocol: kubernetes.io/h2c}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata: {name: test-header-only, namespace: orders}
+spec:
+  parentRefs: [{group: "", kind: Service, name: orders, port: 50051}]
+  rules:
+    - matches:
+        - headers: [{name: x-canary, value: "true"}]
+      backendRefs: [{name: orders-headertest, port: 50051}]
